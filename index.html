@@ -419,12 +419,105 @@
             overflow: hidden;
         }
 
-        .progress-fill {
+        .shortcuts-info {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 12px;
+            backdrop-filter: blur(10px);
+            max-width: 250px;
+            z-index: 100;
+            opacity: 0.7;
+            transition: opacity 0.3s ease;
+        }
+
+        .shortcuts-info:hover {
+            opacity: 1;
+        }
+
+        .shortcuts-info h4 {
+            margin-bottom: 8px;
+            color: #74b9ff;
+            font-size: 14px;
+        }
+
+        .shortcut-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+        }
+
+        .shortcut-key {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 11px;
+        }
+
+        .photo-flash {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
             height: 100%;
-            background: linear-gradient(45deg, #74b9ff, #0984e3);
-            width: 0%;
-            transition: width 0.3s ease;
-            border-radius: 3px;
+            background: white;
+            z-index: 9999;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.1s ease;
+        }
+
+        .photo-flash.active {
+            opacity: 0.8;
+        }
+
+        .countdown-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        .countdown-overlay.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        .countdown-number {
+            font-size: 120px;
+            font-weight: bold;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            animation: countdownPulse 1s ease-in-out;
+        }
+
+        @keyframes countdownPulse {
+            0% {
+                transform: scale(0.5);
+                opacity: 0;
+            }
+            50% {
+                transform: scale(1.2);
+                opacity: 1;
+            }
+            100% {
+                transform: scale(1);
+                opacity: 1;
+            }
         }
 
         .status-message {
@@ -506,9 +599,10 @@
             
             <div class="controls">
                 <button id="startCamera" class="btn btn-secondary">🎥 Mulai Kamera</button>
-                <button id="takePhoto" class="btn btn-primary" disabled>📷 Ambil Foto</button>
+                <button id="takePhoto" class="btn btn-primary" disabled>📷 Ambil Foto (Space)</button>
+                <button id="timerPhoto" class="btn btn-primary" disabled>⏱️ Timer 3s (T)</button>
                 <button id="downloadAll" class="btn btn-secondary" disabled>📦 Download Semua</button>
-                <button id="switchCamera" class="btn btn-secondary" disabled>🔄 Ganti Kamera</button>
+                <button id="switchCamera" class="btn btn-secondary" disabled>🔄 Ganti Kamera (C)</button>
             </div>
         </div>
 
@@ -546,6 +640,40 @@
         <div id="progressText">0%</div>
     </div>
 
+    <div class="photo-flash" id="photoFlash"></div>
+    
+    <div class="countdown-overlay" id="countdownOverlay">
+        <div class="countdown-number" id="countdownNumber">3</div>
+    </div>
+
+    <div class="shortcuts-info">
+        <h4>⌨️ Shortcut Keys:</h4>
+        <div class="shortcut-item">
+            <span>Ambil Foto</span>
+            <span class="shortcut-key">Space</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Timer Foto</span>
+            <span class="shortcut-key">T</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Ganti Kamera</span>
+            <span class="shortcut-key">C</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Download Semua</span>
+            <span class="shortcut-key">Ctrl+D</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Filter 1-9</span>
+            <span class="shortcut-key">1-9</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Reset Filter</span>
+            <span class="shortcut-key">0</span>
+        </div>
+    </div>
+
     <script>
         class PhotoBooth {
             constructor() {
@@ -556,23 +684,120 @@
                 this.stream = null;
                 this.facingMode = 'user'; // 'user' for front camera, 'environment' for back camera
                 this.photos = [];
+                this.isCountdownActive = false;
+                this.filterButtons = [];
                 
                 this.initializeEventListeners();
+                this.initializeKeyboardShortcuts();
             }
 
             initializeEventListeners() {
                 document.getElementById('startCamera').addEventListener('click', () => this.startCamera());
                 document.getElementById('takePhoto').addEventListener('click', () => this.takePhoto());
+                document.getElementById('timerPhoto').addEventListener('click', () => this.takePhotoWithTimer());
                 document.getElementById('switchCamera').addEventListener('click', () => this.switchCamera());
                 document.getElementById('downloadAll').addEventListener('click', () => this.downloadAllPhotos());
 
                 // Filter buttons
-                document.querySelectorAll('.filter-btn').forEach(btn => {
+                this.filterButtons = document.querySelectorAll('.filter-btn');
+                this.filterButtons.forEach(btn => {
                     btn.addEventListener('click', (e) => this.applyFilter(e.target.dataset.filter, e.target));
                 });
 
                 // Initialize particles
                 this.createParticles();
+            }
+
+            initializeKeyboardShortcuts() {
+                document.addEventListener('keydown', (e) => {
+                    // Prevent shortcuts when typing in input fields
+                    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+                        return;
+                    }
+
+                    // Prevent shortcuts during countdown
+                    if (this.isCountdownActive) {
+                        return;
+                    }
+
+                    switch(e.code) {
+                        case 'Space':
+                            e.preventDefault();
+                            if (!document.getElementById('takePhoto').disabled) {
+                                this.takePhoto();
+                            }
+                            break;
+
+                        case 'KeyT':
+                            e.preventDefault();
+                            if (!document.getElementById('timerPhoto').disabled) {
+                                this.takePhotoWithTimer();
+                            }
+                            break;
+
+                        case 'KeyC':
+                            e.preventDefault();
+                            if (!document.getElementById('switchCamera').disabled) {
+                                this.switchCamera();
+                            }
+                            break;
+
+                        case 'KeyD':
+                            if (e.ctrlKey || e.metaKey) {
+                                e.preventDefault();
+                                if (!document.getElementById('downloadAll').disabled) {
+                                    this.downloadAllPhotos();
+                                }
+                            }
+                            break;
+
+                        // Number keys for filters (1-9, 0)
+                        case 'Digit1':
+                            this.applyFilterByIndex(0);
+                            break;
+                        case 'Digit2':
+                            this.applyFilterByIndex(1);
+                            break;
+                        case 'Digit3':
+                            this.applyFilterByIndex(2);
+                            break;
+                        case 'Digit4':
+                            this.applyFilterByIndex(3);
+                            break;
+                        case 'Digit5':
+                            this.applyFilterByIndex(4);
+                            break;
+                        case 'Digit6':
+                            this.applyFilterByIndex(5);
+                            break;
+                        case 'Digit7':
+                            this.applyFilterByIndex(6);
+                            break;
+                        case 'Digit8':
+                            this.applyFilterByIndex(7);
+                            break;
+                        case 'Digit9':
+                            this.applyFilterByIndex(8);
+                            break;
+                        case 'Digit0':
+                            this.applyFilterByIndex(0); // Reset to normal
+                            break;
+                    }
+                });
+
+                // Show shortcut hint on first camera start
+                document.getElementById('startCamera').addEventListener('click', () => {
+                    setTimeout(() => {
+                        this.showMessage('💡 Tip: Gunakan Space untuk ambil foto cepat!', 'info');
+                    }, 2000);
+                });
+            }
+
+            applyFilterByIndex(index) {
+                if (index < this.filterButtons.length) {
+                    const button = this.filterButtons[index];
+                    this.applyFilter(button.dataset.filter, button);
+                }
             }
 
             createParticles() {
@@ -610,6 +835,7 @@
 
                     // Enable controls after camera starts
                     document.getElementById('takePhoto').disabled = false;
+                    document.getElementById('timerPhoto').disabled = false;
                     document.getElementById('switchCamera').disabled = false;
                     document.getElementById('startCamera').textContent = '🎥 Kamera Aktif';
                     document.getElementById('startCamera').disabled = true;
@@ -645,6 +871,9 @@
                     return;
                 }
 
+                // Flash effect
+                this.showPhotoFlash();
+
                 // Set canvas size to match video
                 this.canvas.width = this.video.videoWidth;
                 this.canvas.height = this.video.videoHeight;
@@ -670,12 +899,78 @@
                     });
                     
                     this.addToGallery(photoId, url, timestamp);
-                    this.showMessage('Foto berhasil diambil!', 'info');
+                    this.showMessage('📸 Foto berhasil diambil!', 'info');
                     this.updateDownloadAllButton();
                 }, 'image/jpeg', 0.9);
 
                 // Reset canvas filter
                 this.ctx.filter = 'none';
+            }
+
+            async takePhotoWithTimer() {
+                if (!this.stream) {
+                    this.showMessage('Kamera belum diaktifkan!', 'error');
+                    return;
+                }
+
+                this.isCountdownActive = true;
+                const countdownOverlay = document.getElementById('countdownOverlay');
+                const countdownNumber = document.getElementById('countdownNumber');
+                
+                countdownOverlay.classList.add('active');
+
+                // Countdown from 3 to 1
+                for (let i = 3; i > 0; i--) {
+                    countdownNumber.textContent = i;
+                    countdownNumber.style.animation = 'none';
+                    
+                    // Trigger reflow to restart animation
+                    countdownNumber.offsetHeight;
+                    countdownNumber.style.animation = 'countdownPulse 1s ease-in-out';
+                    
+                    // Play beep sound (if supported)
+                    this.playBeepSound();
+                    
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+
+                countdownOverlay.classList.remove('active');
+                this.isCountdownActive = false;
+
+                // Take the photo
+                this.takePhoto();
+            }
+
+            playBeepSound() {
+                // Create a simple beep sound using Web Audio API
+                try {
+                    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    const oscillator = audioContext.createOscillator();
+                    const gainNode = audioContext.createGain();
+                    
+                    oscillator.connect(gainNode);
+                    gainNode.connect(audioContext.destination);
+                    
+                    oscillator.frequency.value = 800;
+                    oscillator.type = 'sine';
+                    
+                    gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
+                    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.1);
+                    
+                    oscillator.start(audioContext.currentTime);
+                    oscillator.stop(audioContext.currentTime + 0.1);
+                } catch (error) {
+                    // Fallback: no sound if Web Audio API is not supported
+                    console.log('Audio not supported');
+                }
+            }
+
+            showPhotoFlash() {
+                const flash = document.getElementById('photoFlash');
+                flash.classList.add('active');
+                setTimeout(() => {
+                    flash.classList.remove('active');
+                }, 150);
             }
 
             updateDownloadAllButton() {
